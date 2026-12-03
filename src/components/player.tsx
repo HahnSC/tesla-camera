@@ -4,6 +4,7 @@ import {
   shorthands,
   tokens,
   Slider,
+  Tooltip,
 } from '@fluentui/react-components'
 import { Pause24Filled, Play24Filled } from '@fluentui/react-icons'
 import MiniPlay from './mini-player'
@@ -14,6 +15,7 @@ import { useDelayPlay } from '../tool'
 import { loadDashcamSei, loadDashcamSeiFile, type DashcamSample } from '../dashcam-sei'
 
 import { type Video, CameraEnum } from '../model'
+import { reasonLabel } from '../event-reason'
 
 const useStyles = makeStyles({
   root: {
@@ -69,8 +71,30 @@ const useStyles = makeStyles({
     alignItems: 'center',
     ...shorthands.gap('10px'),
   },
-  slider: {
+  sliderBox: {
+    position: 'relative',
     flexGrow: 1,
+    display: 'flex',
+    alignItems: 'center',
+  },
+  slider: {
+    width: '100%',
+  },
+  eventMark: {
+    position: 'absolute',
+    zIndex: 2,
+    top: '50%',
+    width: '8px',
+    height: '8px',
+    padding: 0,
+    minWidth: 0,
+    lineHeight: 0,
+    border: 'none',
+    borderRadius: '1px',
+    backgroundColor: tokens.colorPaletteRedBackground3,
+    boxShadow: `0 0 0 1.5px ${tokens.colorNeutralBackground1}`,
+    transform: 'translate(-50%, -50%) rotate(45deg)',
+    cursor: 'pointer',
   },
   sliderTime: {
     minWidth: '40px',
@@ -122,6 +146,24 @@ function fmtTime(time: number) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
+const SLIDER_THUMB = 20
+const SLIDER_INNER = 6
+
+function eventOffsetSec(video: Video, duration: number): number | null {
+  if (video.event == null || duration <= 0) return null
+  const offset = (video.event - video.time) / 1000
+  if (offset < 0) return null
+  if (offset > duration) return offset - duration <= 3 ? duration : null
+  return offset
+}
+
+function eventMarkLeft(ratio: number): string {
+  const percent = (ratio * 100).toFixed(4)
+  const shrink = (ratio * SLIDER_THUMB).toFixed(4)
+  const edge = SLIDER_THUMB + SLIDER_INNER
+  return `calc(${SLIDER_THUMB / 2}px + clamp(${SLIDER_INNER}px, ${percent}% - ${shrink}px, 100% - ${edge}px))`
+}
+
 const Player: React.FC<React.PropsWithChildren<PlayerProps>> = (props) => {
   const styles = useStyles()
   const [currentCamera, setCurrentCamera] = useState(CameraEnum.前)
@@ -133,10 +175,7 @@ const Player: React.FC<React.PropsWithChildren<PlayerProps>> = (props) => {
   const [picture, setPicture] = useState({ top: 0, left: 0, width: 0, height: 0 })
   const [samples, setSamples] = useState<DashcamSample[]>([])
   useEffect(() => {
-    if (!props.video) {
-      setSamples([])
-      return
-    }
+    if (!props.video) return
     let alive = true
     const filePath = props.video.src_f_path
     const url = props.video.src_f
@@ -269,6 +308,8 @@ const Player: React.FC<React.PropsWithChildren<PlayerProps>> = (props) => {
   function onPlayBlur() {
     inputIsFocus.current = false
   }
+  const eventAt = props.video ? eventOffsetSec(props.video, duration) : null
+  const eventText = reasonLabel(props.video?.reason) || '事件'
   return (
     <div className={styles.root}>
       {
@@ -334,13 +375,31 @@ const Player: React.FC<React.PropsWithChildren<PlayerProps>> = (props) => {
                       />
                 }
               <div className={styles.sliderTime}>{fmtTime(currentTime)}</div>
-              <Slider
-                className={styles.slider}
-                max={duration}
-                min={0}
-                value={currentTime}
-                onChange={(_, data) => onSeek(data.value)}
-              />
+              <div className={styles.sliderBox}>
+                <Slider
+                  className={styles.slider}
+                  max={duration}
+                  min={0}
+                  value={currentTime}
+                  onChange={(_, data) => onSeek(data.value)}
+                />
+                {eventAt != null && (
+                  <Tooltip
+                    content={eventText}
+                    positioning="above"
+                    relationship="description"
+                    withArrow
+                  >
+                    <button
+                      aria-label={eventText}
+                      className={styles.eventMark}
+                      style={{ left: eventMarkLeft(eventAt / duration) }}
+                      type="button"
+                      onClick={() => onSeek(eventAt)}
+                    />
+                  </Tooltip>
+                )}
+              </div>
               <div className={styles.sliderTime}>{fmtTime(duration)}</div>
             </div>
             <input

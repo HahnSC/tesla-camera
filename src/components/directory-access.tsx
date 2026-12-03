@@ -128,6 +128,7 @@ const DirectoryAccess: React.FC<React.PropsWithChildren<DirectoryAccessProps>> =
         events.splice(eIndex, 1)
         if (newVideos[vIndex - 1]) {
           newVideos[vIndex - 1].event = dayjs(event.timestamp).valueOf()
+          newVideos[vIndex - 1].reason = event.reason
         }
       }
     })

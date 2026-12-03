@@ -50,6 +50,7 @@ export interface OriginVideo {
   src_lp?: FileData
   src_rp?: FileData
   event?: number
+  reason?: string
 }
 
 export interface OriginFSVideo {
@@ -88,6 +89,8 @@ export interface Video {
   src_l_path: string
   src_lp_path?: string
   src_rp_path?: string
+  event?: number
+  reason?: string
 }
 
 export interface ModelState {

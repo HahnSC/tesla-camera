@@ -6,6 +6,8 @@ import {
   Tab,
   TabList,
   Divider,
+  Dropdown,
+  Option,
   tokens,
   Tooltip,
   Button,
@@ -22,6 +24,7 @@ import FfmpegExport from './components/ffmpeg-export'
 import FsSystem from './components/fs-system'
 import { isTauri } from '@tauri-apps/api/core'
 import { TypeEnum, type ModelState, type OriginVideo } from './model'
+import { ALL_REASON, REASON_FILTERS, reasonFilterLabel, reasonKey, reasonLabel } from './event-reason'
 
 const useStyles = makeStyles({
   root: {
@@ -45,6 +48,14 @@ const useStyles = makeStyles({
     ...shorthands.padding('10px'),
     rowGap: '20px',
     flexShrink: 0,
+  },
+  reasonBar: {
+    ...shorthands.padding('12px', '20px', '0px'),
+    flexShrink: 0,
+  },
+  reasonDropdown: {
+    width: '100%',
+    minWidth: '100%',
   },
   menuWrap: {
     ...shorthands.padding('20px'),
@@ -159,9 +170,57 @@ const tabs = [
   },
 ]
 
+function VideoMenuItem({
+  item,
+  active,
+  selected,
+  onClick,
+}: {
+  item: OriginVideo
+  active: boolean
+  selected: boolean
+  onClick: (event: React.MouseEvent) => void
+}) {
+  const styles = useStyles()
+  const label = reasonLabel(item.reason)
+  const row = (
+    <div
+      className={cln(styles.menuItem, {
+        [styles.menuItemIsActive]: active,
+        [styles.menuItemIsSelected]: selected,
+      })}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        e.preventDefault()
+      }}
+      onKeyUp={(e) => {
+        e.preventDefault()
+      }}
+    >
+      <Record24Regular />
+      {item.title}
+      <div className={styles.eventTag}>
+        {item.event ? <Badge color="danger" size="extra-small" /> : null}
+      </div>
+    </div>
+  )
+  if (!label) return row
+  return (
+    <Tooltip
+      content={label}
+      positioning="after"
+      relationship="description"
+      withArrow
+    >
+      {row}
+    </Tooltip>
+  )
+}
+
 function App() {
   const styles = useStyles()
   const [filterType, setFilterType] = useState(TypeEnum.所有)
+  const [reasonFilter, setReasonFilter] = useState(ALL_REASON)
   const [scanError, setScanError] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [sixCamera, setSixCamera] = useState(false)
@@ -170,49 +229,31 @@ function App() {
     list: [],
     events: [],
   })
+  const currentId = state.current?.id
+  const hasPillarSrc = Boolean(state.current?.src_lp || state.current?.src_rp)
+  const pillarOrigin = state.list.find(item => item.id === currentId)
   useEffect(() => {
-    const current = state.current
-    if (!current) return
-    if (!sixCamera) {
-      if (!current.src_lp && !current.src_rp) return
-      if (current.src_lp) URL.revokeObjectURL(current.src_lp)
-      if (current.src_rp) URL.revokeObjectURL(current.src_rp)
-      setState(prev => prev.current ? {
-        ...prev,
-        current: {
-          ...prev.current,
-          src_lp: undefined,
-          src_lp_name: undefined,
-          src_lp_path: undefined,
-          src_rp: undefined,
-          src_rp_name: undefined,
-          src_rp_path: undefined,
-        },
-      } : prev)
-      return
-    }
-    if (current.src_lp || current.src_rp) return
-    const origin = state.list.find(item => item.id === current.id)
-    if (!origin?.src_lp && !origin?.src_rp) return
+    if (!sixCamera || !currentId || hasPillarSrc) return
+    if (!pillarOrigin?.src_lp && !pillarOrigin?.src_rp) return
     let alive = true
-    Promise.all([origin.src_lp?.get(), origin.src_rp?.get()]).then(([left, right]) => {
+    Promise.all([pillarOrigin.src_lp?.get(), pillarOrigin.src_rp?.get()]).then(([left, right]) => {
       if (!alive) {
         if (left?.url) URL.revokeObjectURL(left.url)
         if (right?.url) URL.revokeObjectURL(right.url)
         return
       }
       setState(prev => {
-        if (!prev.current || prev.current.id !== current.id) return prev
+        if (!prev.current || prev.current.id !== currentId) return prev
         return {
           ...prev,
           current: {
             ...prev.current,
             src_lp: left?.url,
             src_lp_name: left?.name,
-            src_lp_path: origin.src_lp?.path,
+            src_lp_path: pillarOrigin.src_lp?.path,
             src_rp: right?.url,
             src_rp_name: right?.name,
-            src_rp_path: origin.src_rp?.path,
+            src_rp_path: pillarOrigin.src_rp?.path,
           },
         }
       })
@@ -220,7 +261,32 @@ function App() {
     return () => {
       alive = false
     }
-  }, [sixCamera, state.current?.id])
+  }, [sixCamera, currentId, hasPillarSrc, pillarOrigin])
+  function onToggleCameraLayout() {
+    if (!sixCamera) {
+      setSixCamera(true)
+      return
+    }
+    setSixCamera(false)
+    setState(prev => {
+      const current = prev.current
+      if (!current?.src_lp && !current?.src_rp) return prev
+      if (current.src_lp) URL.revokeObjectURL(current.src_lp)
+      if (current.src_rp) URL.revokeObjectURL(current.src_rp)
+      return {
+        ...prev,
+        current: {
+          ...current,
+          src_lp: undefined,
+          src_lp_name: undefined,
+          src_lp_path: undefined,
+          src_rp: undefined,
+          src_rp_name: undefined,
+          src_rp_path: undefined,
+        },
+      }
+    })
+  }
   useEffect(() => {
     document.onkeydown = (e: KeyboardEvent) => {
       if (e.code == 'Space') {
@@ -234,6 +300,7 @@ function App() {
   function onFileSystemAccess(videos: OriginVideo[]) {
     setScanError('')
     setSelectedIds([])
+    setReasonFilter(ALL_REASON)
     setState({
       ...state,
       list: videos,
@@ -303,6 +370,7 @@ function App() {
   }
   const videoList = state.list
     .filter(({ type }) => type === filterType || filterType === TypeEnum.所有)
+    .filter(item => reasonFilter === ALL_REASON || reasonKey(item.reason) === reasonFilter)
     .sort((a, b) => b.time - a.time)
   const selectedVideos = state.list
     .filter(item => selectedIds.includes(item.id))
@@ -326,29 +394,31 @@ function App() {
             </div>
             <Divider />
           </div>
+          <div className={styles.reasonBar}>
+            <Dropdown
+              className={styles.reasonDropdown}
+              size="small"
+              value={reasonFilterLabel(reasonFilter)}
+              selectedOptions={[reasonFilter]}
+              onOptionSelect={(_, data) => {
+                if (data.optionValue) setReasonFilter(data.optionValue)
+              }}
+            >
+              {REASON_FILTERS.map(item => (
+                <Option key={item.id} value={item.id}>{item.label}</Option>
+              ))}
+            </Dropdown>
+          </div>
           <div className={styles.menuWrap}>
             {
-              videoList.map((item) => (
-                <div
-                  className={cln(styles.menuItem, {
-                    [styles.menuItemIsActive]: item.id === state.current?.id,
-                    [styles.menuItemIsSelected]: selectedIds.includes(item.id),
-                  })}
+              videoList.map(item => (
+                <VideoMenuItem
+                  active={item.id === state.current?.id}
+                  item={item}
                   key={item.id}
+                  selected={selectedIds.includes(item.id)}
                   onClick={event => onItemClick(event, item.id)}
-                  onKeyDown={(e) => {
-                    e.preventDefault()
-                  }}
-                  onKeyUp={(e) => {
-                    e.preventDefault()
-                  }}
-                >
-                  <Record24Regular />
-                  {item.title}
-                  <div className={styles.eventTag}>
-                    {item.event ? <Badge color="danger" size="extra-small" /> : null}
-                  </div>
-                </div>
+                />
               ))
             }
             {!videoList.length && <div className={styles.empty}>{scanError || '暂无数据'}</div>}
@@ -368,7 +438,7 @@ function App() {
               <Tooltip content={sixCamera ? '切换为四路' : '切换为六路'} relationship="label">
                 <Button
                   icon={<CameraLayoutIcon six={sixCamera} />}
-                  onClick={() => setSixCamera(value => !value)}
+                  onClick={onToggleCameraLayout}
                 />
               </Tooltip>
               <Tooltip
