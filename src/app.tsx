@@ -13,6 +13,11 @@ import {
   Button,
   Caption1Stronger,
   Badge,
+  Menu,
+  MenuTrigger,
+  MenuPopover,
+  MenuList,
+  MenuItem,
 } from '@fluentui/react-components'
 import {
   Record24Regular, Code24Regular, BookQuestionMark24Regular,
@@ -22,7 +27,8 @@ import DirectoryAccess from './components/directory-access'
 import FfmpegTerminal from './components/ffmpeg-terminal'
 import FfmpegExport from './components/ffmpeg-export'
 import FsSystem from './components/fs-system'
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import pkgJson from '../package.json'
 import { TypeEnum, type ModelState, type OriginVideo } from './model'
 import { ALL_REASON, REASON_FILTERS, reasonFilterLabel, reasonKey, reasonLabel } from './event-reason'
 
@@ -91,6 +97,13 @@ const useStyles = makeStyles({
   },
   menuItemIsSelected: {
     backgroundColor: tokens.colorBrandBackground2,
+  },
+  menuItemInner: {
+    display: 'flex',
+    alignItems: 'center',
+    flexGrow: 1,
+    minWidth: 0,
+    columnGap: '12px',
   },
   content: {
     height: '100vh',
@@ -175,14 +188,42 @@ function VideoMenuItem({
   active,
   selected,
   onClick,
+  onContextMenu,
+  onOpenFolder,
 }: {
   item: OriginVideo
   active: boolean
   selected: boolean
   onClick: (event: React.MouseEvent) => void
+  onContextMenu: () => void
+  onOpenFolder: (dir: string) => void
 }) {
   const styles = useStyles()
   const label = reasonLabel(item.reason)
+  const body = (
+    <>
+      <Record24Regular />
+      {item.title}
+      <div className={styles.eventTag}>
+        {item.event ? <Badge color="danger" size="extra-small" /> : null}
+      </div>
+    </>
+  )
+  const withTip = (node: React.ReactElement) => (
+    label
+      ? (
+          <Tooltip
+            content={label}
+            positioning="after"
+            relationship="description"
+            withArrow
+          >
+            {node}
+          </Tooltip>
+        )
+      : node
+  )
+  const canOpenFolder = isTauri() && Boolean(item.dir)
   const row = (
     <div
       className={cln(styles.menuItem, {
@@ -190,6 +231,7 @@ function VideoMenuItem({
         [styles.menuItemIsSelected]: selected,
       })}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       onKeyDown={(e) => {
         e.preventDefault()
       }}
@@ -197,23 +239,21 @@ function VideoMenuItem({
         e.preventDefault()
       }}
     >
-      <Record24Regular />
-      {item.title}
-      <div className={styles.eventTag}>
-        {item.event ? <Badge color="danger" size="extra-small" /> : null}
-      </div>
+      {canOpenFolder ? withTip(<span className={styles.menuItemInner}>{body}</span>) : body}
     </div>
   )
-  if (!label) return row
+  if (!canOpenFolder) return withTip(row)
   return (
-    <Tooltip
-      content={label}
-      positioning="after"
-      relationship="description"
-      withArrow
-    >
-      {row}
-    </Tooltip>
+    <Menu openOnContext>
+      <MenuTrigger disableButtonEnhancement>
+        {row}
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <MenuItem onClick={() => onOpenFolder(item.dir)}>打开所在文件夹</MenuItem>
+        </MenuList>
+      </MenuPopover>
+    </Menu>
   )
 }
 
@@ -288,6 +328,18 @@ function App() {
     })
   }
   useEffect(() => {
+    const title = `TeslaCamera v${pkgJson.version}`
+    document.title = title
+    if (!isTauri()) return
+    let alive = true
+    import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
+      if (alive) getCurrentWindow().setTitle(title)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+  useEffect(() => {
     document.onkeydown = (e: KeyboardEvent) => {
       if (e.code == 'Space') {
         e.preventDefault()
@@ -305,6 +357,12 @@ function App() {
       ...state,
       list: videos,
     })
+  }
+  function onItemContextMenu(id: string) {
+    setSelectedIds(current => (current.includes(id) ? current : [id]))
+  }
+  function onOpenFolder(dir: string) {
+    invoke('open_folder', { path: dir })
   }
   function onItemClick(event: React.MouseEvent, id: string) {
     if (event.metaKey || event.altKey) {
@@ -418,6 +476,8 @@ function App() {
                   key={item.id}
                   selected={selectedIds.includes(item.id)}
                   onClick={event => onItemClick(event, item.id)}
+                  onContextMenu={() => onItemContextMenu(item.id)}
+                  onOpenFolder={onOpenFolder}
                 />
               ))
             }

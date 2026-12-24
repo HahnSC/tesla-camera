@@ -13,12 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         settings:
-          - platform: macos-latest
-            name: MacOS Intel
-            target: x86_64-apple-darwin
-            bundles: app,dmg,updater
-          - platform: macos-latest
-            name: MacOS M1
+          - platform: macos-26
+            name: MacOS Apple Silicon
             bundles: app,dmg,updater
             target: aarch64-apple-darwin
           - platform: windows-latest
